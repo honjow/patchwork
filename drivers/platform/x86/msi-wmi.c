@@ -69,6 +69,10 @@ static struct key_entry msi_wmi_keymap[] = {
 	{ KE_KEY, WIND_KEY_TURBO,		{KEY_PROG1} },
 	{ KE_KEY, WIND_KEY_ECO,			{KEY_PROG2} },
 
+	/* Common event codes for MSI devices */
+	{ KE_KEY, 0x29,			{KEY_F15} },
+	// { KE_KEY, 0x58,			{KEY_F16} },
+
 	{ KE_END, 0 }
 };
 
@@ -174,13 +178,31 @@ static void msi_wmi_notify(union acpi_object *obj, void *context)
 {
 	struct key_entry *key;
 
-	if (obj && obj->type == ACPI_TYPE_INTEGER) {
-		int eventcode = obj->integer.value;
-		pr_debug("Eventcode: 0x%x\n", eventcode);
+	pr_debug("WMI notify received - obj: %p\n", obj);
+	if (obj) {
+		pr_debug("ACPI object type: %d\n", obj->type);
+	}
+
+	if (obj && (obj->type == ACPI_TYPE_INTEGER || obj->type == ACPI_TYPE_BUFFER)) {
+		int eventcode;
+		
+		if (obj->type == ACPI_TYPE_INTEGER) {
+			eventcode = obj->integer.value;
+			pr_info("Eventcode: 0x%x\n", eventcode);
+		} else {
+			/* For buffer type, use first byte as event code */
+			if (obj->buffer.length > 0) {
+				eventcode = (unsigned char)obj->buffer.pointer[0];
+				pr_info("Eventcode (BUFFER): 0x%x (length: %d)\n", eventcode, obj->buffer.length);
+			} else {
+				pr_info("Empty buffer received\n");
+				return;
+			}
+		}
 		key = sparse_keymap_entry_from_scancode(msi_wmi_input_dev,
 				eventcode);
 		if (!key) {
-			pr_info("Unknown key pressed - %x\n", eventcode);
+			pr_info("Unknown key pressed - %x (ACPI type: %d)\n", eventcode, obj->type);
 			return;
 		}
 
@@ -208,8 +230,13 @@ static void msi_wmi_notify(union acpi_object *obj, void *context)
 			sparse_keymap_report_entry(msi_wmi_input_dev, key, 1,
 						   true);
 		}
-	} else
-		pr_info("Unknown event received\n");
+	} else {
+		if (!obj) {
+			pr_info("WMI notify received NULL object\n");
+		} else {
+			pr_info("Unknown event received - ACPI type: %d\n", obj->type);
+		}
+	}
 }
 
 static int __init msi_wmi_backlight_setup(void)
